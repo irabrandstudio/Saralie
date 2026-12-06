@@ -173,6 +173,25 @@ test('expired invite can be reissued only for an unactivated account', async (t)
   })).response.status, 200)
 })
 
+test('disabling a never-activated account revokes its invite; only an admin can reissue it', async (t) => {
+  const app = await fixture(t)
+  const admin = await app.login()
+  const first = await app.request('/api/users', {
+    method: 'POST', cookie: admin.cookie, body: { email: 'pending@saralie.test', modules: ['Stok'] }
+  })
+  const rows = await app.request('/api/users', { cookie: admin.cookie })
+  const userId = rows.json.users.find((user) => user.email === 'pending@saralie.test').id
+  assert.equal((await app.request(`/api/users/${userId}`, {
+    method: 'PATCH', cookie: admin.cookie, body: { active: false }
+  })).response.status, 200)
+  assert.equal((await app.request('/api/activate', {
+    method: 'POST', body: { token: first.json.token, password: 'Fictional-pending-password' }
+  })).response.status, 400)
+  assert.equal((await app.request('/api/users', {
+    method: 'POST', cookie: admin.cookie, body: { email: 'pending@saralie.test', modules: ['Stok'] }
+  })).response.status, 201)
+})
+
 test('logout revokes its session; workspace is delegated and raw seed never served', async (t) => {
   const app = await fixture(t)
   const admin = await app.login()
@@ -190,4 +209,16 @@ test('rate limits repeated failed sign-ins', async (t) => {
   let last
   for (let i = 0; i < 8; i++) last = await app.request('/api/login', { method: 'POST', body: { email: 'admin@saralie.test', password: 'wrong' } })
   assert.equal(last.response.status, 429)
+})
+
+test('admin dapat membatalkan undangan staf sebelum dipakai', async t => {
+  const app = await fixture(t)
+  const owner = await app.login()
+  const email = 'pending-invite@example.invalid'
+  const created = await app.request('/api/users', {method:'POST',cookie:owner.cookie,body:{email,modules:['Stok']}})
+  const list = await app.request('/api/users', {cookie:owner.cookie})
+  const user = list.json.users.find(u=>u.email===email)
+  assert.equal(user.pending,true)
+  assert.equal((await app.request('/api/users/'+user.id,{method:'PATCH',cookie:owner.cookie,body:{active:false}})).response.status,200)
+  assert.equal((await app.request('/api/activate',{method:'POST',body:{token:created.json.token,password:'Synthetic-Password-Only'}})).response.status,400)
 })

@@ -89,7 +89,7 @@
     }
     function userCard(user) {
       const id = escapeHtml(user.id)
-      return `<article class="user-card" data-user="${id}"><div class="user-top"><span class="user-email">${escapeHtml(user.email)}</span><span class="status ${user.active ? 'active' : ''}">${user.active ? 'Aktif' : 'Belum aktif / nonaktif'}${user.admin ? ' · Admin' : ''}</span></div><fieldset><legend>Akses modul</legend><div class="modules">${moduleChoices(user.modules)}</div></fieldset><div class="user-actions"><button class="secondary small" data-action="save-user">Simpan akses</button><button class="${user.active ? 'danger' : 'secondary'} small" data-action="toggle-user" data-active="${user.active ? 'false' : 'true'}">${user.active ? 'Nonaktifkan' : 'Aktifkan'}</button><button class="secondary small" data-action="reset-user">Buat tautan reset</button></div><div class="link-box" hidden><input class="invite-link" readonly aria-label="Tautan aktivasi atau reset"><button class="secondary small" data-action="copy-link">Salin tautan</button></div></article>`
+      return `<article class="user-card" data-user="${id}"><div class="user-top"><span class="user-email">${escapeHtml(user.email)}</span><span class="status ${user.active ? 'active' : ''}">${user.pending ? 'Menunggu aktivasi' : user.active ? 'Aktif' : 'Nonaktif'}${user.admin ? ' · Admin' : ''}</span></div><fieldset><legend>Akses modul</legend><div class="modules">${moduleChoices(user.modules)}</div></fieldset><div class="user-actions"><button class="secondary small" data-action="save-user">Simpan akses</button><button class="${user.active ? 'danger' : 'secondary'} small" data-action="toggle-user" data-active="${user.pending || user.active ? 'false' : 'true'}">${user.pending ? 'Batalkan undangan' : user.active ? 'Nonaktifkan' : 'Aktifkan'}</button><button class="secondary small" data-action="reset-user">Buat tautan reset</button></div><div class="link-box" hidden><input class="invite-link" readonly aria-label="Tautan aktivasi atau reset"><button class="secondary small" data-action="copy-link">Salin tautan</button></div></article>`
     }
     const showLink = (container, token) => {
       const box = container.querySelector('.link-box') || container
@@ -147,8 +147,8 @@
           const modules = fields.getAll('modules').map(String).filter(name => MODULES.includes(name))
           const result = await api('/api/users', { email: String(fields.get('email')).trim(), modules })
           if (!result.token) throw new Error('Tautan aktivasi tidak diterima dari layanan.')
+          await renderAdmin()
           showInvite(result.token)
-          form.reset()
         }
       } catch (error) {
         busy = false

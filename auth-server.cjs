@@ -211,11 +211,15 @@ function createServer(options = {}) {
           FROM invitations i JOIN users u ON u.id=i.user_id WHERE i.token_hash=?`).get(digest(body.token))
         if (!found || found.used_at || found.expires_at <= now()) return json(res, 400, { error: 'invalid_or_expired_token' })
         const passHash = hashPassword(body.password)
-        const transaction = db.prepare('UPDATE invitations SET used_at=? WHERE token_hash=? AND used_at IS NULL AND expires_at>?')
-        const result = transaction.run(now(), found.token_hash, now())
-        if (Number(result.changes) !== 1) return json(res, 400, { error: 'invalid_or_expired_token' })
-        db.prepare('UPDATE users SET password_hash=?,active=CASE WHEN ?=\'invite\' THEN 1 ELSE active END WHERE id=?').run(passHash, found.kind, found.user_id)
-        db.prepare('DELETE FROM sessions WHERE user_id=?').run(found.user_id)
+        db.exec('BEGIN IMMEDIATE')
+        try {
+          const timestamp = now()
+          const result = db.prepare('UPDATE invitations SET used_at=? WHERE token_hash=? AND used_at IS NULL AND expires_at>?').run(timestamp, found.token_hash, timestamp)
+          if (Number(result.changes) !== 1) { db.exec('ROLLBACK'); return json(res, 400, { error: 'invalid_or_expired_token' }) }
+          db.prepare('UPDATE users SET password_hash=?,active=CASE WHEN ?=\'invite\' THEN 1 ELSE active END WHERE id=?').run(passHash, found.kind, found.user_id)
+          db.prepare('DELETE FROM sessions WHERE user_id=?').run(found.user_id)
+          db.exec('COMMIT')
+        } catch (error) { db.exec('ROLLBACK'); throw error }
         const row = db.prepare('SELECT id,email,admin FROM users WHERE id=?').get(found.user_id)
         return json(res, 200, { user: publicUser(row) }, { 'Set-Cookie': issueSession(row.id) })
       }
@@ -244,8 +248,8 @@ function createServer(options = {}) {
         if (pathname === '/api/me' && req.method === 'GET') return json(res, 200, user)
         if (!user.admin) return json(res, 403, { error: 'admin_required' })
         if (pathname === '/api/users' && req.method === 'GET') {
-          const users = db.prepare('SELECT id,email,active,admin FROM users ORDER BY id').all().map((row) => ({
-            id: String(row.id), email: row.email, active: row.active === 1, admin: row.admin === 1, modules: listModules(row.id, row.admin === 1)
+          const users = db.prepare("SELECT u.id,u.email,u.active,u.admin, EXISTS(SELECT 1 FROM invitations i WHERE i.user_id=u.id AND i.kind='invite' AND i.used_at IS NULL AND i.expires_at>?) AS pending FROM users u ORDER BY u.id").all(now()).map((row) => ({
+            id: String(row.id), email: row.email, active: row.active === 1, pending: row.pending === 1, admin: row.admin === 1, modules: listModules(row.id, row.admin === 1)
           }))
           return json(res, 200, { users })
         }
@@ -262,7 +266,7 @@ function createServer(options = {}) {
               const existing = db.prepare('SELECT id,password_hash,active,admin FROM users WHERE email=?').get(email)
               let id
               if (existing) {
-                if (existing.password_hash || existing.active || existing.admin) throw Object.assign(new Error('Akun sudah ada.'), { code: 'EMAIL_EXISTS' })
+                if (existing.password_hash || existing.admin) throw Object.assign(new Error('Akun sudah ada.'), { code: 'EMAIL_EXISTS' })
                 id = Number(existing.id)
                 db.prepare('DELETE FROM invitations WHERE user_id=?').run(id)
                 db.prepare('DELETE FROM grants WHERE user_id=?').run(id)
@@ -288,8 +292,12 @@ function createServer(options = {}) {
           if (!target) return json(res, 404, { error: 'user_not_found' })
           if (!target.password_hash) return json(res, 409, { error: 'user_not_activated' })
           const raw = token(), expires = now() + INVITE_TTL_MS
-          db.prepare('DELETE FROM invitations WHERE user_id=?').run(target.id)
-          db.prepare('INSERT INTO invitations(token_hash,user_id,kind,expires_at) VALUES(?,?,\'reset\',?)').run(digest(raw), target.id, expires)
+          db.exec('BEGIN IMMEDIATE')
+          try {
+            db.prepare('DELETE FROM invitations WHERE user_id=?').run(target.id)
+            db.prepare('INSERT INTO invitations(token_hash,user_id,kind,expires_at) VALUES(?,?,\'reset\',?)').run(digest(raw), target.id, expires)
+            db.exec('COMMIT')
+          } catch (error) { db.exec('ROLLBACK'); throw error }
           return json(res, 201, { token: raw, expiresAt: new Date(expires).toISOString() })
         }
         if (userRoute && !userRoute[2] && req.method === 'PATCH') {
@@ -302,13 +310,21 @@ function createServer(options = {}) {
           if (!target) return json(res, 404, { error: 'user_not_found' })
           if (target.admin === 1 && body.active === false && db.prepare('SELECT count(*) AS n FROM users WHERE admin=1 AND active=1').get().n <= 1)
             return json(res, 409, { error: 'last_admin_cannot_be_disabled' })
-          if ('active' in body) db.prepare('UPDATE users SET active=? WHERE id=?').run(body.active ? 1 : 0, target.id)
-          if ('modules' in body && target.admin !== 1) {
-            db.prepare('DELETE FROM grants WHERE user_id=?').run(target.id)
-            const add = db.prepare('INSERT INTO grants(user_id,module) VALUES(?,?)')
-            for (const module of body.modules) add.run(target.id, module)
-          }
-          if (body.active === false) db.prepare('DELETE FROM sessions WHERE user_id=?').run(target.id)
+          db.exec('BEGIN IMMEDIATE')
+          try {
+            if ('active' in body) db.prepare('UPDATE users SET active=? WHERE id=?').run(body.active ? 1 : 0, target.id)
+            if ('modules' in body && target.admin !== 1) {
+              db.prepare('DELETE FROM grants WHERE user_id=?').run(target.id)
+              const add = db.prepare('INSERT INTO grants(user_id,module) VALUES(?,?)')
+              for (const module of body.modules) add.run(target.id, module)
+            }
+            if (body.active === false) {
+              db.prepare('DELETE FROM sessions WHERE user_id=?').run(target.id)
+              db.prepare('DELETE FROM invitations WHERE user_id=?').run(target.id)
+            }
+            if (body.active === false) db.prepare('DELETE FROM invitations WHERE user_id=?').run(target.id)
+            db.exec('COMMIT')
+          } catch (error) { db.exec('ROLLBACK'); throw error }
           const updated = db.prepare('SELECT id,email,active,admin FROM users WHERE id=?').get(target.id)
           return json(res, 200, { user: { id: String(updated.id), email: updated.email, active: updated.active === 1, admin: updated.admin === 1, modules: listModules(updated.id, updated.admin === 1) } })
         }
