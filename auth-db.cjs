@@ -23,7 +23,8 @@ function verifyPassword(password, encoded) {
   if (parts.length !== 6 || parts[0] !== 'scrypt') return false
   const N = Number(parts[1]), r = Number(parts[2]), p = Number(parts[3])
   const salt = Buffer.from(parts[4], 'base64url'), expected = Buffer.from(parts[5], 'base64url')
-  if (N !== SCRYPT.N || r !== SCRYPT.r || p !== SCRYPT.p || salt.length !== 16 || expected.length !== SCRYPT.length) return false
+  if (N !== SCRYPT.N || r !== SCRYPT.r || p !== SCRYPT.p || salt.length !== 16 || expected.length !== SCRYPT.length ||
+      salt.toString('base64url') !== parts[4] || expected.toString('base64url') !== parts[5]) return false
   try {
     const actual = crypto.scryptSync(password, salt, expected.length, { N, r, p, maxmem: 64 * 1024 * 1024 })
     return crypto.timingSafeEqual(actual, expected)
@@ -81,7 +82,8 @@ function createAuthDb({ dataDir, adminEmail, adminHash, now = Date.now }) {
   const email = normalizeEmail(adminEmail)
   if (email || adminHash) {
     const parts = typeof adminHash === 'string' ? adminHash.split('$') : []
-    if (!isEmail(email) || parts.length !== 6 || parts[0] !== 'scrypt' || Number(parts[1]) !== SCRYPT.N || Number(parts[2]) !== SCRYPT.r || Number(parts[3]) !== SCRYPT.p || Buffer.from(parts[4] || '', 'base64url').length !== 16 || Buffer.from(parts[5] || '', 'base64url').length !== SCRYPT.length)
+    const salt = Buffer.from(parts[4] || '', 'base64url'), key = Buffer.from(parts[5] || '', 'base64url')
+    if (!isEmail(email) || parts.length !== 6 || parts[0] !== 'scrypt' || Number(parts[1]) !== SCRYPT.N || Number(parts[2]) !== SCRYPT.r || Number(parts[3]) !== SCRYPT.p || salt.length !== 16 || key.length !== SCRYPT.length || salt.toString('base64url') !== parts[4] || key.toString('base64url') !== parts[5])
       throw new TypeError('SARALIE_ADMIN_EMAIL/HASH tidak valid; gunakan hash scrypt dengan format yang didokumentasikan.')
     const count = db.prepare('SELECT count(*) AS count FROM users').get().count
     if (count === 0) {
@@ -95,6 +97,8 @@ function createAuthDb({ dataDir, adminEmail, adminHash, now = Date.now }) {
       const existing = db.prepare('SELECT admin FROM users WHERE email=?').get(email)
       if (!existing || existing.admin !== 1) throw new Error('DB sudah berisi akun; email bootstrap harus cocok dengan admin yang ada.')
     }
+  } else if (db.prepare('SELECT count(*) AS count FROM users').get().count === 0) {
+    throw new TypeError('Database baru memerlukan SARALIE_ADMIN_EMAIL dan SARALIE_ADMIN_HASH.')
   }
   try { fs.chmodSync(path.join(directory, 'saralie-auth.sqlite'), 0o600) } catch {}
   return db

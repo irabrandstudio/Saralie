@@ -259,16 +259,25 @@ function createServer(options = {}) {
           const create = () => {
             db.exec('BEGIN IMMEDIATE')
             try {
-            const inserted = db.prepare('INSERT INTO users(email,active,admin,created_at) VALUES(?,0,0,?)').run(email, timestamp)
-            const id = Number(inserted.lastInsertRowid)
-            const grant = db.prepare('INSERT INTO grants(user_id,module) VALUES(?,?)')
-            for (const module of modules) grant.run(id, module)
-            db.prepare('INSERT INTO invitations(token_hash,user_id,kind,expires_at) VALUES(?,?,\'invite\',?)').run(digest(raw), id, timestamp + INVITE_TTL_MS)
+              const existing = db.prepare('SELECT id,password_hash,active,admin FROM users WHERE email=?').get(email)
+              let id
+              if (existing) {
+                if (existing.password_hash || existing.active || existing.admin) throw Object.assign(new Error('Akun sudah ada.'), { code: 'EMAIL_EXISTS' })
+                id = Number(existing.id)
+                db.prepare('DELETE FROM invitations WHERE user_id=?').run(id)
+                db.prepare('DELETE FROM grants WHERE user_id=?').run(id)
+              } else {
+                const inserted = db.prepare('INSERT INTO users(email,active,admin,created_at) VALUES(?,0,0,?)').run(email, timestamp)
+                id = Number(inserted.lastInsertRowid)
+              }
+              const grant = db.prepare('INSERT INTO grants(user_id,module) VALUES(?,?)')
+              for (const module of modules) grant.run(id, module)
+              db.prepare('INSERT INTO invitations(token_hash,user_id,kind,expires_at) VALUES(?,?,\'invite\',?)').run(digest(raw), id, timestamp + INVITE_TTL_MS)
               db.exec('COMMIT')
             } catch (error) { db.exec('ROLLBACK'); throw error }
           }
           try { create() } catch (error) {
-            if (String(error.code).startsWith('SQLITE_CONSTRAINT')) return json(res, 409, { error: 'email_already_exists' })
+            if (error.code === 'EMAIL_EXISTS' || String(error.code).startsWith('SQLITE_CONSTRAINT')) return json(res, 409, { error: 'email_already_exists' })
             throw error
           }
           return json(res, 201, { token: raw, expiresAt: new Date(timestamp + INVITE_TTL_MS).toISOString() })
@@ -300,10 +309,8 @@ function createServer(options = {}) {
             for (const module of body.modules) add.run(target.id, module)
           }
           if (body.active === false) db.prepare('DELETE FROM sessions WHERE user_id=?').run(target.id)
-          return json(res, 200, { user: db.prepare('SELECT id,email,active,admin FROM users WHERE id=?').get(target.id) && (() => {
-            const row = db.prepare('SELECT id,email,active,admin FROM users WHERE id=?').get(target.id)
-            return { id: String(row.id), email: row.email, active: row.active === 1, admin: row.admin === 1, modules: listModules(row.id, row.admin === 1) }
-          })() })
+          const updated = db.prepare('SELECT id,email,active,admin FROM users WHERE id=?').get(target.id)
+          return json(res, 200, { user: { id: String(updated.id), email: updated.email, active: updated.active === 1, admin: updated.admin === 1, modules: listModules(updated.id, updated.admin === 1) } })
         }
         return json(res, 404, { error: 'not_found' })
       }

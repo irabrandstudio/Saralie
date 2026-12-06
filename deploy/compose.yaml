@@ -20,7 +20,8 @@ services:
           tar -xzf /tmp/source.tgz --strip-components=1 -C "$$stage"
           test -f "$$stage/auth-server.cjs"
           chmod 0755 "$$stage"
-          mv "$$stage" "/releases/$$SARALIE_RELEASE"
+          mkdir -p "/releases/$$SARALIE_RELEASE"
+          cp -a "$$stage/." "/releases/$$SARALIE_RELEASE/"
         fi
         cd "/releases/$$SARALIE_RELEASE"
         node -e "require('./auth-db.cjs').createAuthDb({dataDir:'/accounts',adminEmail:process.env.SARALIE_ADMIN_EMAIL,adminHash:Buffer.from(process.env.SARALIE_BOOTSTRAP,'base64').toString()}).close()"
@@ -32,7 +33,7 @@ services:
     depends_on:
       prepare:
         condition: service_completed_successfully
-    working_dir: /releases/${SARALIE_RELEASE}
+    working_dir: /releases
     read_only: true
     security_opt: ["no-new-privileges:true"]
     cap_drop: ["ALL"]
@@ -46,7 +47,7 @@ services:
     volumes:
       - releases:/releases:ro
       - accounts:/accounts
-    command: ["node", "auth-server.cjs"]
+    command: ["node", "/releases/${SARALIE_RELEASE}/auth-server.cjs"]
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/login').then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))"]
       interval: 10s

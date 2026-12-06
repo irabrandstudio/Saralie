@@ -239,6 +239,7 @@ function actionModule(element) {
   if (data.drill === 'feedback' || data.feedback || data.feedbackFilter || data.action === 'new-feedback') return 'Feedback'
   if (data.openPurchases || data.purchase || data.action === 'new-purchase') return 'Pengadaan'
   if (data.salesGroup || data.socialImport || data.tagOrder && page === 'Omzet') return 'Omzet'
+  if (page === 'Omzet' && (data.order || data.tagOrder)) return 'Omzet'
   if (data.order || data.nextOrder || data.cancelOrder || data.confirmCancel || data.tagOrder) return 'Order'
   if (data.taskCard || data.taskStatus || data.action === 'new-task') return 'Tugas'
   if (data.partnershipAdd || data.partnershipEdit || data.partnershipDraft || data.partnershipMailto || data.partnershipEml || data.partnershipDownloadDoc || data.partnershipHandoff) return 'Kemitraan'
@@ -299,9 +300,9 @@ function searchWorkspace(term) {
     return
   }
   const sources = [
-    ...(canModule('Order') ? state.orders : []).map((o) => ({
+    ...(canModule('Order') || canModule('Omzet') ? state.orders : []).map((o) => ({
       label: o.id + ' · ' + o.buyer,
-      kind: 'Order',
+      kind: canModule('Order') ? 'Order' : 'Omzet',
       id: o.id
     })),
     ...(canModule('Stok') ? state.stock : []).map((s) => ({ label: s.name, kind: 'Stok', id: s.id })),
@@ -353,7 +354,7 @@ document.addEventListener('click', (event) => {
     )
   if (hit) {
     navigateWorkspace(searchKind)
-    if (searchKind === 'Order') orderDetail(hit)
+    if (searchKind === 'Order' || searchKind === 'Omzet') orderDetail(hit)
     if (searchKind === 'Stok') stockDetail(hit)
     if (searchKind === 'Tugas') {
       const task = state.tasks.find((t) => t.id === hit)

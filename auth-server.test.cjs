@@ -10,7 +10,7 @@ const { createServer, MODULES } = require('./auth-server.cjs')
 
 const origin = 'https://saralie.test'
 
-async function fixture(t) {
+async function fixture(t, options = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'saralie-auth-'))
   for (const [name, body] of Object.entries({
     'auth.html': '<!doctype html><title>auth</title>',
@@ -32,6 +32,7 @@ async function fixture(t) {
     adminEmail: 'admin@saralie.test',
     adminHash,
     secureCookie: true,
+    now: options.now,
     handleWorkspace: async (req, res, url, user, db) => {
       calls.push({ method: req.method, pathname: url.pathname, user, db: typeof db.prepare })
       res.writeHead(200, { 'Content-Type': 'application/json' })
@@ -90,7 +91,7 @@ test('login returns a strict secure cookie and /api/me reflects only active gran
 
 test('staff invitation is single-use, expires within 24 hours, and grants exact modules', async (t) => {
   const app = await fixture(t)
-  const admin = await app.login()
+  let admin = await app.login()
   const invited = await app.request('/api/users', {
     method: 'POST', cookie: admin.cookie, body: { email: 'staff@saralie.test', modules: ['Order', 'Tugas'] }
   })
@@ -144,6 +145,32 @@ test('disable revokes sessions immediately; reset token is one-use', async (t) =
   assert.equal((await app.request('/api/activate', {
     method: 'POST', body: { token: reset.json.token, password: 'Fictional-new-password-98' }
   })).response.status, 400)
+  const afterReset = await app.request('/api/users', { cookie: admin.cookie })
+  assert.equal(afterReset.json.users.find((user) => user.id === staffId).active, false)
+  assert.equal((await app.login('staff@saralie.test', 'Fictional-new-password-99')).response.status, 401)
+})
+
+test('expired invite can be reissued only for an unactivated account', async (t) => {
+  let time = 1_800_000_000_000
+  const app = await fixture(t, { now: () => time })
+  let admin = await app.login()
+  const invite = async () => app.request('/api/users', {
+    method: 'POST', cookie: admin.cookie, body: { email: 'pending@saralie.test', modules: ['Feedback'] }
+  })
+  const first = await invite()
+  time += 24 * 60 * 60 * 1000 + 1
+  assert.equal((await app.request('/api/activate', {
+    method: 'POST', body: { token: first.json.token, password: 'Fictional-pending-password' }
+  })).response.status, 400)
+  admin = await app.login()
+  const second = await invite()
+  assert.equal(second.response.status, 201)
+  assert.equal((await app.request('/api/activate', {
+    method: 'POST', body: { token: first.json.token, password: 'Fictional-pending-password' }
+  })).response.status, 400)
+  assert.equal((await app.request('/api/activate', {
+    method: 'POST', body: { token: second.json.token, password: 'Fictional-pending-password' }
+  })).response.status, 200)
 })
 
 test('logout revokes its session; workspace is delegated and raw seed never served', async (t) => {
