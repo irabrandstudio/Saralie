@@ -1,0 +1,103 @@
+/* F2–F6 operational modules. The dashboard and shared shell are styled in design.css. */
+#main .pagehead h1,
+#main .section-title h2,
+#main .modal h2 {
+  font-family: 'Afacad Flux', sans-serif;
+  font-weight: 600;
+}
+#main .eyebrow {
+  color: #275216;
+}
+#main .panel {
+  border-color: #c2c9ba;
+  box-shadow: 0 1px 2px #191c170d;
+}
+#main .btn.primary {
+  background: #275216;
+  border-color: #275216;
+}
+#main .btn.primary:hover {
+  background: #3e6b2c;
+  border-color: #3e6b2c;
+}
+#main .link,
+.order-id {
+  color: #275216;
+}
+#main .table th {
+  color: #62695d;
+  border-color: #c2c9ba;
+}
+#main .table td {
+  border-color: #edf0e8;
+}
+#main .table tbody tr:hover {
+  background: #f9faf6;
+}
+#main .board .column {
+  background: #f3f4eb;
+}
+#main .board .column.over {
+  background: #e9efe2;
+  outline-color: #829776;
+}
+#main .task,
+#main .stock-card,
+#main .feedback-card,
+#main .team-card {
+  border-color: #c2c9ba;
+  box-shadow: 0 1px 2px #191c170d;
+}
+#main .task {
+  transition:
+    box-shadow 150ms ease-out,
+    border-color 150ms ease-out;
+}
+#main .task:hover,
+#main .stock-card:hover {
+  border-color: #829776;
+  box-shadow: 0 3px 10px #191c1710;
+}
+#main .stock-meter i {
+  background: #829776;
+}
+#main .stock-meter i.low {
+  background: #b45309;
+}
+#main .form input:focus,
+#main .form textarea:focus,
+#main .form select:focus {
+  border-color: #275216;
+  outline: 2px solid #27521630;
+  outline-offset: 1px;
+}
+#main .notice {
+  border-color: #d0e7c1;
+  background: #f3f6ee;
+  color: #42493d;
+}
+@media (max-width: 639px) {
+  #main .pagehead {
+    gap: 12px;
+  }
+  #main .pagehead h1 {
+    font-size: 24px;
+  }
+  #main .table {
+    min-width: 680px;
+  }
+  #main .stock-grid,
+  #main .lower,
+  #main .team-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #main .filters {
+    align-items: stretch;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #main .task,
+  #main .stock-card {
+    transition: none;
+  }
+}

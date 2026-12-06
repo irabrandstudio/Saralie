@@ -1,0 +1,64 @@
+.directory-tools {
+  margin: 12px 0 18px;
+}
+.attendance-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 32px;
+  padding: 18px 0;
+}
+.attendance-summary strong,
+.attendance-summary span,
+.hr-note {
+  display: block;
+}
+.attendance-summary strong {
+  font-size: 30px;
+  font-variant-numeric: tabular-nums;
+}
+.hr-note {
+  margin-top: 5px;
+  color: var(--muted);
+  white-space: normal;
+  max-width: 24em;
+  overflow-wrap: anywhere;
+}
+.modal {
+  max-height: 85dvh;
+  overflow: auto;
+}
+.modal-backdrop {
+  z-index: 50;
+}
+.toast {
+  z-index: 60;
+}
+.table-wrap {
+  max-width: 100%;
+  overflow: auto;
+}
+.board {
+  max-width: 100%;
+  overflow: auto;
+}
+.form input,
+.form select,
+.form textarea {
+  max-width: 100%;
+}
+:focus-visible {
+  outline: 2px solid #275216;
+  outline-offset: 2px;
+}
+.empty {
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
