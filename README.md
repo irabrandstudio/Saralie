@@ -1,5 +1,13 @@
 # SARALIE · Ruang kerja operasional
 
+## Akses staf di situs uji
+
+Buka [halaman masuk SARALIE](https://cobacoba.system.saralie.id/login). Admin dapat mengelola akun di [halaman akun anggota](https://cobacoba.system.saralie.id/admin). Untuk menambah staf, isi email, pilih modul, lalu salin tautan undangan dan bagikan langsung kepada orang tersebut. Tautan hanya dapat dipakai sekali selama 24 jam. Staf menentukan kata sandinya sendiri.
+
+Admin dapat mengubah izin, menonaktifkan akun, dan membuat tautan pengaturan ulang kata sandi staf. Login membatasi akses pada server. Data operasional uji disimpan per akun. Arsip CV tetap terenkripsi di browser dan menggunakan sandi arsip tersendiri. Data dari demo localhost tidak diimpor otomatis.
+
+Konfigurasi VPS berada di `deploy/compose.yaml`. Layanan HTTPS meneruskan permintaan ke server akun. Volume `accounts` berisi akun, izin, sesi, dan ruang kerja. Pertahankan volume ini saat memperbarui kode. Untuk demo lokal lama, ikuti langkah di bawah.
+
 [Buka aplikasi di localhost](http://127.0.0.1:8770/).
 
 Jika server sudah berhenti, jalankan **Mulai SARALIE.cmd** dari folder hasil ekstraksi pada Windows dengan Node.js terpasang. Alternatif lintas platform adalah menjalankan `node server.js` di folder ini. Biarkan proses berjalan selama menggunakan aplikasi. Server hanya mendengarkan di alamat loopback. Semua perubahan demo berada di penyimpanan browser untuk alamat yang sedang dibuka.

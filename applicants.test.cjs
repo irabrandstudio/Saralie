@@ -62,3 +62,11 @@ test('namespace penyimpanan cocok dengan KEY demo dan QA serta PDF contoh valid'
   assert.doesNotMatch(source, /localStorage/)
   assert.match(source, /indexedDB\.open/)
 })
+
+test('arsip produksi dipisah per access.id dan halaman ditolak bila modul tidak diberikan', () => {
+  const window = { SaralieAccess: { production: () => true, can: () => false, id: 'staff:17' } }
+  const ctx = vm.createContext({ window, crypto: webcrypto, TextEncoder, TextDecoder, Blob, URL, URLSearchParams, btoa: s => Buffer.from(s, 'binary').toString('base64'), atob: s => Buffer.from(s, 'base64').toString('binary'), location: { search: '' }, console, document: { addEventListener() {} } })
+  vm.runInContext(source, ctx)
+  assert.equal(window.SaralieApplicants.dbName, 'saralie-applicants-user-staff%3A17')
+  assert.match(window.applicantsPage(), /Akses modul Pelamar Affiliate belum diberikan/)
+})

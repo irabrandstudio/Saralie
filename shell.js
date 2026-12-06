@@ -17,6 +17,11 @@ const seriesColors = ['#275216', '#3E6B2C', '#829776', '#D0E7C1']
 const dateAnchor = '2026-12-06'
 let chartDays = 7
 let selectedDay = 3
+const accessClient = window.SaralieAccess
+const canModule = (name) => !accessClient || accessClient.can(name)
+const allowedDashboardModules = () => accessClient ? accessClient.visibleModules(dashboardModules) : dashboardModules
+const originalMoney = money
+money = (value) => canModule('Omzet') ? originalMoney(value) : '—'
 
 function symbol(name) {
   return `<span aria-hidden="true" class="ms">${name}</span>`
@@ -31,7 +36,7 @@ function lastUpdated(iso) {
   })
 }
 function moduleNav() {
-  return dashboardModules
+  return allowedDashboardModules()
     .map(
       ([name, icon]) =>
         `<button class="kp-nav-item ${page === name ? 'is-active' : ''}" data-nav="${name}" ${page === name ? 'aria-current="page"' : ''}>${symbol(icon)}<span>${name}</span></button>`
@@ -44,13 +49,17 @@ function buildFrame() {
     `<span class="brand-symbol">${symbol('eco')}</span><b>SARALIE</b><span class="mobile-role">Tim internal</span>`
   document.querySelector('.sidebar-foot').innerHTML =
     `<span class="side-spark">${symbol('auto_awesome')}</span><b>Ruang kerja demo</b><p>Latih alur operasional bersama 10 anggota tim fiktif.</p><button type="button" data-help>Panduan demo</button>`
+  const topModules = allowedDashboardModules()
+  const authActions = accessClient?.production()
+    ? `${accessClient.admin ? '<a class="btn small" href="/admin">Admin</a>' : ''}<button type="button" class="btn small" data-logout>Keluar</button>`
+    : ''
   document.querySelector('.topbar').innerHTML =
-    `<label class="top-select">${symbol('filter_list')}<select aria-label="Pilih modul" id="moduleSelect">${dashboardModules.map(([name]) => `<option>${name}</option>`).join('')}</select>${symbol('expand_more')}</label>
+    `<label class="top-select">${symbol('filter_list')}<select aria-label="Pilih modul" id="moduleSelect">${topModules.map(([name]) => `<option>${name}</option>`).join('')}</select>${symbol('expand_more')}</label>
     <span hidden id="crumb">Dashboard</span>
     <div class="top-tools"><div class="global-search"><label>${symbol('search')}<input type="search" aria-label="Cari di ruang kerja" placeholder="Cari order, produk, atau tugas…" id="allSearch" autocomplete="off"></label><div id="allMatches" hidden></div></div>
     <label class="top-select date-select">${symbol('calendar_today')}<select id="headerRange" aria-label="Periode grafik dashboard"><option value="7">7 hari terakhir</option><option value="30">30 hari terakhir</option></select>${symbol('expand_more')}</label>
     <button type="button" class="bell-button" data-inbox aria-label="Buka pemberitahuan">${symbol('notifications')}<i></i></button>
-    <span class="user-avatar" aria-label="Admin demo" title="Admin demo">AD</span></div>`
+    ${authActions}<span class="user-avatar" aria-label="${esc(accessClient?.email || 'Admin demo')}" title="${esc(accessClient?.email || 'Admin demo')}">${esc((accessClient?.email || 'AD').slice(0,2).toUpperCase())}</span></div>`
 }
 
 function metric(label, help, number, chip, target) {
@@ -153,24 +162,36 @@ function activityRows(list) {
     .join('')
 }
 dashboard = function () {
+  if (accessClient?.production() && startupNotice)
+    return `<section class="page"><div class="pagehead"><div><div class="eyebrow">SARALIE · RUANG KERJA</div><h1>Dashboard</h1><p class="sub">${esc(startupNotice)}</p></div></div></section>`
+  if (accessClient?.production() && accessClient.emptyData())
+    return `<section class="page"><div class="pagehead"><div><div class="eyebrow">SARALIE · RUANG KERJA</div><h1>Dashboard</h1><p class="sub">Akun ini belum memiliki modul operasional. Hubungi admin untuk meminta akses.</p></div></div><div class="notice">Dashboard tetap tersedia. Setelah akses diberikan, modul akan muncul di navigasi.</div></section>`
   const open = state.orders.filter(
     (o) => !['Selesai', 'Dibatalkan'].includes(o.status)
   )
   const late = open.filter((o) => o.due < dateAnchor)
   const low = state.stock.filter((item) => item.qty < item.min)
   const fresh = state.feedback.filter((item) => item.status === 'Baru')
-  return `<div class="kp-dashboard" data-kp-dashboard><h1 class="sr-only">Dashboard operasional SARALIE</h1>
-  <section class="kp-kpis">${metric('Order terbuka', 'Pesanan yang sedang diproses', open.length, 'Aktif', 'open')}${metric('Perlu perhatian', 'Order melewati tenggat kirim', late.length, 'Terlambat', 'late')}${metric('Stok rendah', 'Item di bawah batas minimum', low.length, 'Item', 'stock')}${metric('Feedback baru', 'Masukan setelah pemakaian', fresh.length, 'Baru', 'feedback')}</section>
-  <section class="kp-analytics"><article class="kp-card kp-line-panel"><header><div><h2>Aktivitas pesanan</h2><p>Order masuk dan yang masih terbuka per tanggal pemesanan</p></div>
+  const metrics = [
+    ...(canModule('Order') ? [metric('Order terbuka', 'Pesanan yang sedang diproses', open.length, 'Aktif', 'open'), metric('Perlu perhatian', 'Order melewati tenggat kirim', late.length, 'Terlambat', 'late')] : []),
+    ...(canModule('Stok') ? [metric('Stok rendah', 'Item di bawah batas minimum', low.length, 'Item', 'stock')] : []),
+    ...(canModule('Feedback') ? [metric('Feedback baru', 'Masukan setelah pemakaian', fresh.length, 'Baru', 'feedback')] : [])
+  ]
+  const orderAnalytics = canModule('Order') ? `<section class="kp-analytics"><article class="kp-card kp-line-panel"><header><div><h2>Aktivitas pesanan</h2><p>Order masuk dan yang masih terbuka per tanggal pemesanan</p></div>
   <label class="top-select compact">${symbol('calendar_today')}<select id="chartRange" aria-label="Rentang grafik"><option value="7" ${chartDays === 7 ? 'selected' : ''}>7 hari</option><option value="30" ${chartDays === 30 ? 'selected' : ''}>30 hari</option></select>${symbol('expand_more')}</label></header>
   <div id="chartCanvas" tabindex="0" aria-label="Gunakan panah kiri dan kanan untuk melihat hari lain">${chartMarkup()}</div></article>
   <article class="kp-card kp-region-panel"><header><div><h2>Wilayah pengiriman</h2><p>Empat wilayah dengan order terbanyak</p></div></header><div class="region-grid">${regionChart()}</div></article></section>
   <section class="kp-lower"><article class="kp-card"><header><div><h2>Sumber order</h2><p>Distribusi pesanan dari empat kanal</p></div></header><div class="channel-chart">${channelChart()}</div></article>
   <article class="kp-card"><header><div><h2>Tahap pesanan</h2><p>Jumlah pesanan per status</p></div></header><div class="stage-chart">${stageChart()}</div></article>
-  <article class="kp-card"><header><div><h2>Aktivitas tim</h2><p>Diperbarui ${esc(lastUpdated(state.updatedAt))} WIB</p></div><span class="live-label">Demo</span></header><ul class="recent-activity">${activityRows(state.activity.slice(0, 3))}</ul><button class="all-events" data-history>Lihat semua aktivitas</button></article></section></div>`
+  </section>` : ''
+  const grants = allowedDashboardModules().filter(([name]) => name !== 'Dashboard')
+  const shortcutPanel = grants.length ? `<section class="kp-card" style="margin-bottom:16px"><header><div><h2>Modul yang tersedia</h2><p>Buka modul sesuai akses akun Anda.</p></div></header><div class="form-actions">${grants.map(([name]) => `<button class="btn" data-nav="${esc(name)}">${esc(name)}</button>`).join('')}</div></section>` : ''
+  const activityPanel = (!accessClient?.production() || accessClient.admin) ? `<section class="kp-card" style="margin-top:16px"><header><div><h2>Aktivitas tim</h2><p>Diperbarui ${esc(lastUpdated(state.updatedAt))} WIB</p></div><span class="live-label">Demo</span></header><ul class="recent-activity">${activityRows(state.activity.slice(0, 3))}</ul><button class="all-events" data-history>Lihat semua aktivitas</button></section>` : ''
+  return `<div class="kp-dashboard" data-kp-dashboard><h1 class="sr-only">Dashboard operasional SARALIE</h1>${shortcutPanel}<section class="kp-kpis">${metrics.join('')}</section>${orderAnalytics}${activityPanel}</div>`
 }
 
 render = function () {
+  if (!canModule(page)) page = 'Dashboard'
   const sidebar = document.getElementById('sideNav')
   sidebar.innerHTML = moduleNav()
   document.getElementById('moduleSelect').value = page
@@ -191,9 +212,16 @@ render = function () {
     Feedback: feedbackPage,
     Tim: teamPage
   }[page]()
+  restrictRenderedActions()
 }
 function navigateWorkspace(name) {
   if (!dashboardModules.some(([label]) => label === name)) return
+  if (!canModule(name)) {
+    page = 'Dashboard'
+    render()
+    toast('Modul ini belum diberikan untuk akun Anda.')
+    return
+  }
   page = name
   searchText = ''
   document.getElementById('allSearch').value = ''
@@ -202,6 +230,50 @@ function navigateWorkspace(name) {
 }
 setPage = navigateWorkspace
 
+function actionModule(element) {
+  const data = element.dataset
+  if (data.nav) return data.nav
+  if (data.searchKind) return data.searchKind
+  if (data.drill === 'open' || data.drill === 'late' || data.stage || data.source) return 'Order'
+  if (data.drill === 'stock' || data.stockTab || data.moveItem || data.action === 'stock-move' || data.stock) return page === 'Pengadaan' ? 'Pengadaan' : 'Stok'
+  if (data.drill === 'feedback' || data.feedback || data.feedbackFilter || data.action === 'new-feedback') return 'Feedback'
+  if (data.openPurchases || data.purchase || data.action === 'new-purchase') return 'Pengadaan'
+  if (data.salesGroup || data.socialImport || data.tagOrder && page === 'Omzet') return 'Omzet'
+  if (data.order || data.nextOrder || data.cancelOrder || data.confirmCancel || data.tagOrder) return 'Order'
+  if (data.taskCard || data.taskStatus || data.action === 'new-task') return 'Tugas'
+  if (data.partnershipAdd || data.partnershipEdit || data.partnershipDraft || data.partnershipMailto || data.partnershipEml || data.partnershipDownloadDoc || data.partnershipHandoff) return 'Kemitraan'
+  if (data.teamTab || data.reviewLeave) return 'Tim'
+  if (element.hasAttribute('data-inbox')) return canModule('Order') || canModule('Pengadaan') ? null : 'Pemberitahuan'
+  if (element.hasAttribute('data-history')) return 'Tim'
+  return null
+}
+
+function restrictRenderedActions() {
+  const candidates = document.querySelectorAll('[data-nav], [data-search-kind], [data-drill], [data-stage], [data-source], [data-stock-tab], [data-move-item], [data-stock], [data-action], [data-feedback], [data-feedback-filter], [data-open-purchases], [data-purchase], [data-sales-group], [data-social-import], [data-tag-order], [data-order], [data-next-order], [data-cancel-order], [data-confirm-cancel], [data-task-card], [data-task-status], [data-partnership-add], [data-partnership-edit], [data-partnership-draft], [data-partnership-mailto], [data-partnership-eml], [data-partnership-download-doc], [data-partnership-handoff], [data-team-tab], [data-review-leave], [data-history], [data-inbox]')
+  for (const element of candidates) {
+    const required = actionModule(element)
+    if (!required || canModule(required)) continue
+    const control = element.closest('button, a, select, article') || element
+    control.remove()
+  }
+}
+
+document.addEventListener('click', (event) => {
+  const control = event.target.closest?.('button, a, select, article')
+  if (!control) return
+  if (control.hasAttribute('data-logout')) {
+    event.preventDefault()
+    accessClient?.logout()
+    return
+  }
+  const required = actionModule(control)
+  if (required && !canModule(required)) {
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    toast('Akses modul ini belum diberikan untuk akun Anda.')
+  }
+}, true)
+
 function drillOrder(status = 'Semua', source = 'Semua', late = false) {
   orderFilter = source
   orderStatusFilter = status
@@ -209,14 +281,14 @@ function drillOrder(status = 'Semua', source = 'Semua', late = false) {
   navigateWorkspace('Order')
 }
 function showInbox() {
-  const issues = state.orders.filter(
+  const issues = canModule('Order') ? state.orders.filter(
     (o) => !['Dibatalkan', 'Selesai'].includes(o.status) && o.due < dateAnchor
-  )
-  const waiting = state.purchaseOrders.filter(po => po.status === Procurement.pending)
+  ) : []
+  const waiting = canModule('Pengadaan') ? state.purchaseOrders.filter(po => po.status === Procurement.pending) : []
   const procurementIssues = waiting.map(po => `<button class="btn inbox-item" data-open-purchases>${esc(po.id)} · ${esc(po.itemName)} · ${qtyFmt(po.qty)} ${esc(po.unit)} menunggu konfirmasi</button>`).join('')
   showModal(
     'Pemberitahuan',
-    `<div class="mini-list">${procurementIssues}${issues.map((o) => `<button class="btn inbox-item" data-order="${esc(o.id)}">${esc(o.id)} · Tenggat ${date(o.due)}</button>`).join('') || '<p>Semua order aktif masih dalam tenggat.</p>'}</div>`
+    `<div class="mini-list">${procurementIssues}${issues.map((o) => `<button class="btn inbox-item" data-order="${esc(o.id)}">${esc(o.id)} · Tenggat ${date(o.due)}</button>`).join('') || (!procurementIssues ? '<p>Tidak ada pemberitahuan untuk modul yang tersedia.</p>' : '')}</div>`
   )
 }
 function searchWorkspace(term) {
@@ -227,13 +299,13 @@ function searchWorkspace(term) {
     return
   }
   const sources = [
-    ...state.orders.map((o) => ({
+    ...(canModule('Order') ? state.orders : []).map((o) => ({
       label: o.id + ' · ' + o.buyer,
       kind: 'Order',
       id: o.id
     })),
-    ...state.stock.map((s) => ({ label: s.name, kind: 'Stok', id: s.id })),
-    ...state.tasks.map((t) => ({ label: t.title, kind: 'Tugas', id: t.id }))
+    ...(canModule('Stok') ? state.stock : []).map((s) => ({ label: s.name, kind: 'Stok', id: s.id })),
+    ...(canModule('Tugas') ? state.tasks : []).map((t) => ({ label: t.title, kind: 'Tugas', id: t.id }))
   ]
   const hits = sources
     .filter((hit) => hit.label.toLocaleLowerCase('id-ID').includes(q))
@@ -336,7 +408,7 @@ document.addEventListener('keydown', (event) => {
 })
 buildFrame()
 render()
-const openingOrders = Procurement.reconcile(state)
+const openingOrders = (!accessClient?.production() || (canModule('Stok') && canModule('Pengadaan'))) ? Procurement.reconcile(state) : []
 if (openingOrders.length) {
   try { saveDemoState(openingOrders.join(' · ')); render() }
   catch (error) { if (error.name !== 'AbortError') throw error }

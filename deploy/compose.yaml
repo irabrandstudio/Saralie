@@ -1,0 +1,77 @@
+services:
+  prepare:
+    image: node:24-alpine
+    restart: "no"
+    environment:
+      SARALIE_RELEASE: ${SARALIE_RELEASE:?commit required}
+      SARALIE_ADMIN_EMAIL: ${SARALIE_ADMIN_EMAIL:?email required}
+      SARALIE_BOOTSTRAP: ${SARALIE_BOOTSTRAP:?verifier required}
+    volumes:
+      - releases:/releases
+      - accounts:/accounts
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        case "$$SARALIE_RELEASE" in *[!0-9a-f]*|'') exit 2;; esac
+        test "$${#SARALIE_RELEASE}" = 40
+        if [ ! -e "/releases/$$SARALIE_RELEASE/auth-server.cjs" ]; then
+          stage=$$(mktemp -d /releases/.stage-XXXXXXXX)
+          wget -q -T 30 -O /tmp/source.tgz "https://codeload.github.com/irabrandstudio/Saralie/tar.gz/$$SARALIE_RELEASE"
+          tar -xzf /tmp/source.tgz --strip-components=1 -C "$$stage"
+          test -f "$$stage/auth-server.cjs"
+          chmod 0755 "$$stage"
+          mv "$$stage" "/releases/$$SARALIE_RELEASE"
+        fi
+        cd "/releases/$$SARALIE_RELEASE"
+        node -e "require('./auth-db.cjs').createAuthDb({dataDir:'/accounts',adminEmail:process.env.SARALIE_ADMIN_EMAIL,adminHash:Buffer.from(process.env.SARALIE_BOOTSTRAP,'base64').toString()}).close()"
+        chown -R node:node /accounts
+  app:
+    image: node:24-alpine
+    user: "node"
+    restart: unless-stopped
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+    working_dir: /releases/${SARALIE_RELEASE}
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    environment:
+      SARALIE_DATA_DIR: /accounts
+      SARALIE_ORIGIN: https://cobacoba.system.saralie.id
+      SARALIE_HOST: 0.0.0.0
+      SARALIE_AUTH_PORT: "8080"
+
+      NODE_ENV: production
+    volumes:
+      - releases:/releases:ro
+      - accounts:/accounts
+    command: ["node", "auth-server.cjs"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/login').then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 4s
+      retries: 5
+      start_period: 10s
+  web:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - certificates:/data
+      - config:/config
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        printf '%s\n' 'cobacoba.system.saralie.id {' '  encode gzip' '  header X-Robots-Tag "noindex, nofollow"' '  reverse_proxy app:8080' '}' > /tmp/Caddyfile
+        exec caddy run --config /tmp/Caddyfile --adapter caddyfile
+volumes:
+  releases:
+  accounts:
+  certificates:
+  config:

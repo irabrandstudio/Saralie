@@ -5,9 +5,12 @@
   const statuses = ['Baru', 'Ditinjau', 'Dihubungi', 'Diterima', 'Ditolak']
   const params = new URLSearchParams(location.search)
   const qa = params.get('qa')
-  const appKey = ['1', 'manager'].includes(qa)
-    ? `saralie-local-qa-${qa}-v1`
-    : 'saralie-local-demo-v1'
+  const access = window.SaralieAccess
+  const appKey = access?.production()
+    ? `user-${encodeURIComponent(access.id)}`
+    : ['1', 'manager'].includes(qa)
+      ? `saralie-local-qa-${qa}-v1`
+      : 'saralie-local-demo-v1'
   const dbName = `saralie-applicants-${appKey}`
   let db,
     unlockPassphrase,
@@ -342,6 +345,8 @@
     showMessage('Contoh fiktif tersimpan dan terenkripsi di browser ini.')
   }
   function applicantsPage() {
+    if (access && !access.can('Pelamar affiliate'))
+      return '<section class="page"><div class="notice" role="status">Akses modul Pelamar Affiliate belum diberikan.</div></section>'
     return `<section class="page"><div class="pagehead"><div><div class="eyebrow">SARALIE · DEMO LOKAL</div><h1>Pelamar Affiliate</h1><p class="sub">Data dan CV hanya tersimpan terenkripsi di browser ini.</p></div></div><div class="notice" style="margin-bottom:14px"><b>Privasi:</b> biodata dan isi CV dienkripsi dengan AES-GCM sebelum masuk IndexedDB; sandi tidak disimpan. Penyimpanan lokal pada profil browser/perangkat ini tidak tersinkron dan dapat diakses oleh pengguna OS atau browser yang sama. Hindari perangkat bersama.</div><form id="applicantUnlock" class="form" autocomplete="off"><label>Sandi enkripsi (minimal 12 karakter)<input type="password" name="passphrase" required minlength="12" autocomplete="new-password"></label><button class="btn primary" type="submit">Buka / buat penyimpanan</button><small>Sandi yang sama diperlukan setiap kali membuka data. Jika terlupa, data terenkripsi tidak dapat dipulihkan.</small></form><button class="btn" type="button" id="applicantLock" ${unlockPassphrase ? '' : 'hidden'}>Kunci arsip</button><div id="applicantMessage" class="notice" role="status" aria-live="polite"></div><div class="section-head"><div><h2>Daftar pelamar</h2><p id="applicantCount" class="muted">Buka penyimpanan untuk melihat data.</p></div><button type="button" id="applicantSeed" class="btn" hidden>Muat contoh</button></div><label class="search-field">Cari pelamar<input id="applicantSearch" type="search" placeholder="Nama, kanal, handle, atau status"></label><div id="applicantList" class="table-wrap"><p class="muted">Buka penyimpanan terlebih dahulu.</p></div><div class="section-head"><h2 id="applicantFormTitle">Tambah pelamar</h2></div><div id="applicantFormRoot">${formMarkup()}</div></section>`
   }
   function handleError(error) {
@@ -359,6 +364,7 @@
   document.addEventListener(
     'submit',
     async (event) => {
+      if (access && !access.can('Pelamar affiliate')) return
       if (event.target.id === 'applicantUnlock') {
         event.preventDefault()
         const input = event.target.elements.passphrase,
@@ -394,6 +400,7 @@
   document.addEventListener(
     'click',
     async (event) => {
+      if (access && !access.can('Pelamar affiliate')) return
       const button = event.target.closest('button')
       if (!button) return
       try {
@@ -430,6 +437,7 @@
   document.addEventListener(
     'input',
     (event) => {
+      if (access && !access.can('Pelamar affiliate')) return
       if (event.target.id === 'applicantSearch') {
         const cursor = event.target.selectionStart
         filter = event.target.value

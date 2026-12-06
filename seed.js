@@ -488,3 +488,4 @@ for (const order of seed.orders) {
   order.socialChannel = demoOrderChannels[order.id]
   order.poReference = 'DEMO-' + order.id
 }
+if (typeof module !== 'undefined' && module.exports) module.exports = seed
